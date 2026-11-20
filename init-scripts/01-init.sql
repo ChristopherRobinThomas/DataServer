@@ -19,15 +19,15 @@ CREATE TABLE IF NOT EXISTS runs(
 	name TEXT NOT NULL,
 
 	entry SERIAL NOT NULL,
-	overall FLOAT NOT NULL, 
-	cpu FLOAT NOT NULL, 
-	memory FLOAT NOT NULL, 
-	io FLOAT NOT NULL, 
-	system FLOAT NOT NULL, 
-	mt FLOAT NOT NULL, 
-	st FLOAT NOT NULL, 
-	os FLOAT NOT NULL, 
-	sleep FLOAT NOT NULL, 
+	overall FLOAT, 
+	cpu FLOAT, 
+	memory FLOAT, 
+	io FLOAT, 
+	system FLOAT, 
+	mt FLOAT, 
+	st FLOAT, 
+	os FLOAT, 
+	sleep FLOAT, 
 
 	FOREIGN KEY (entry) REFERENCES entries(id)
 );

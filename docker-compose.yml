@@ -14,6 +14,39 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./init-scripts:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user  -d mydb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api-backend:
+    build:
+      context: .
+      target: api_backend
+    container_name: api_backend
+    depends_on:
+      db:
+        condition: service_healthy
+    working_dir: /app/src
+    volumes:
+      - ./backend:/app/src
+    command: ["/app/src/server"]
+    ports:
+      - "9000:9000"
+
+  streamlit-app:
+    build:
+      context: .
+      target: app
+    container_name: streamlit_app
+    volumes:
+      - ./frontend/:/app/src
+    depends_on:
+      - api-backend
+    command: ["streamlit", "run", "/app/src/app.py"]
+    ports:
+      - "8501:8501"
 
 volumes:
   postgres_data:

@@ -1,9 +1,29 @@
+from collections import OrderedDict
 import requests
+import fnmatch
+import re
 import streamlit as st
 import pandas as pd
 import numpy as np
 
-URL="http://localhost:9000"
+def extract_sort_key(item):
+    name = item['name']
+    
+    # Regex to capture: major, minor, patch, year, month, day, hour, minute, second, and optional sub-second tiebreaker
+    # pattern = r'(\d+)\.(\d+)\.(\d+)\.(\d{4})\.(\d{2})\.(\d{2})_(\d{2}):(\d{2}):(\d{2})(?::(\d+))?'
+    # pattern = r'(\d+)\.(\d+)\.(\d+)\.(\d{4})\.(\d{2})\.(\d{2})(?:_(\d{2}):(\d{2}):(\d{2})(?::(\d+))?)?'
+    pattern = r'(\d+)\.(\d+)\.(\d+)(?:\.(\d{4})\.(\d{2})\.(\d{2}))?(?:_(\d{2}):(\d{2}):(\d{2})(?::(\d+))?)?'
+    match = re.search(pattern, name)
+    
+    if match:
+        # Convert all matched string segments into integers for numeric sorting 
+        # Missing optional groups (like the sub-second) become 0
+        return tuple(int(x) if x is not None else 0 for x in match.groups())
+    
+    # Fallback for unexpected formats
+    return ()
+
+URL="http://api-backend:9000"
 def getServers():
     resp = requests.get(f"{URL}/servers")
     return resp.json()
@@ -17,16 +37,26 @@ def getRuns(date, serverID):
     resp = requests.get(f"{URL}/runs/{date}/{serverID}")
     return resp.json()
 
+def loadData(server):
+    print(f"{URL}/loadData/{server}")
+    resp = requests.post(f"{URL}/loadData/{server}")
+
+
 servers = getServers()
 server_names = [] 
 for elem in servers:
     server_names.append(elem["name"])
 
 selected_servers = st.multiselect("Choose severs", server_names, default=["oscip05"])
+if st.button("Load jsons"):
+    for s in selected_servers:
+        loadData(s)
+
 entry_lists = []
 
 for s in selected_servers:
     res = getEntries(s)
+
     res.sort(key=lambda x: x["date"], reverse=True)
     entry_lists.append(res)
 
@@ -49,11 +79,31 @@ for i in range(len(selected_dates_per_server)):
     for j in range(len(selected_dates_per_server[i])):
         st.info(f"For and date{selected_dates_per_server[i][j]}")
         data = getRuns(selected_dates_per_server[i][j], selected_serverID_per_server[i][j])
-        X = [run["overall"] for run in data]
-        df = pd.DataFrame({
+        choices = []
+        if len(data) > 0:
+            if fnmatch.fnmatch(data[0]["name"], "*.*.*gcc*"):
+                # Sort the array
+                data = sorted(
+                    data,
+                    key=extract_sort_key
+                )
+                st.info("sorted")
+            else:
+                st.info(data[0]["name"])
+            for k in data[0].keys():
+                if k == "name":
+                    continue
+                choices.append(k)
+        sel_choice = st.multiselect(f"What do you want to show:", choices)
+        raw_df = {
             "names": [run["name"] for run in data],
-            "overall": [run["overall"] for run in data],
-        })
+        }
+        for s in sel_choice:
+            raw_df[s] = [run[s] for run in data]
+
+        X = [run["overall"] for run in data]
+        df = pd.DataFrame(raw_df)
+        df["names"] = pd.Categorical(df["names"], categories=df["names"].tolist(), ordered=True)
         line, bar = st.tabs(["line", "bar"])
-        line.line_chart(df, x="names", y="overall")
-        bar.bar_chart(df, x="names", y="overall")
+        line.line_chart(df, x="names")
+        bar.bar_chart(df, x="names", stack=False)

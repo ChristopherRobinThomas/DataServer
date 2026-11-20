@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"os"
 	"strconv"
@@ -28,7 +29,7 @@ func extractSshInfo() sshInfo {
 	infos := sshInfo{}
 	env, err := os.ReadFile("ssh.env")
 	if err != nil {
-		log.Fatalf("Could not read enviroment file: %v", err)
+		log.Printf("Could not read enviroment file: %v\n", err)
 	}
 	lines := strings.Split(string(env), "\n")
 	for i := 0; i < len(lines); i++ {
@@ -59,11 +60,11 @@ func extractSshInfo() sshInfo {
 func executeSshCommand(info sshInfo) {
 	key, err := os.ReadFile(info.keyFile)
 	if err != nil {
-		log.Fatalf("Could not read file: %v, %s", err, info.keyFile)
+		log.Printf("Could not read file: %v, %s\n", err, info.keyFile)
 	}
 	signer, err := ssh.ParsePrivateKey(key)
 	if err != nil {
-		log.Fatalf("Could not parse key: %v", err)
+		log.Printf("Could not parse key: %v\n", err)
 	}
 	// Hardcoded port
 	addr := net.JoinHostPort(info.addr, strconv.Itoa(22))
@@ -78,13 +79,13 @@ func executeSshCommand(info sshInfo) {
 	}
 	client, err := ssh.Dial("tcp", addr, config)
 	if err != nil {
-		log.Fatalf("Failed to dial: %v", err)
+		log.Printf("Failed to dial: %v\n", err)
 	}
 	defer client.Close()
 
 	session, err := client.NewSession()
 	if err != nil {
-		log.Fatalf("Failed to create session: %v", err)
+		log.Printf("Failed to create session: %v\n", err)
 	}
 	defer session.Close()
 
@@ -95,25 +96,25 @@ func executeSshCommand(info sshInfo) {
 
 		stdin, err := session.StdinPipe()
 		if err != nil {
-			log.Fatalf("StdinPipe error: %v", err)
+			log.Printf("StdinPipe error: %v\n", err)
 		}
 
 		if err := session.Start(info.command); err != nil {
-			log.Fatalf("Start command error: %v", err)
+			log.Printf("Start command error: %v\n", err)
 		}
 		_, err = io.WriteString(stdin, info.password)
 		if err != nil {
-			log.Fatalf("Write password error: %v", err)
+			log.Printf("Write password error: %v\n", err)
 		}
 		stdin.Close()
 
 		if err := session.Wait(); err != nil {
-			log.Fatalf("Command failed: %v | Stderr: %s", err, stderrBuf.String())
+			log.Printf("Command failed: %v | Stderr: %s\n", err, stderrBuf.String())
 		}
 	} else {
 		_, err := session.Output(info.command)
 		if err != nil {
-			log.Fatalf("Failed to run command: %v", err)
+			log.Printf("Failed to run command: %v\n", err)
 		}
 	}
 
@@ -122,11 +123,11 @@ func executeSshCommand(info sshInfo) {
 func downloadViaCat(info sshInfo, localPath string) error {
 	key, err := os.ReadFile(info.keyFile)
 	if err != nil {
-		log.Fatalf("Could not read file: %v, %s", err, info.keyFile)
+		log.Printf("Could not read file: %v, %s\n", err, info.keyFile)
 	}
 	signer, err := ssh.ParsePrivateKey(key)
 	if err != nil {
-		log.Fatalf("Could not parse key: %v", err)
+		log.Printf("Could not parse key: %v\n", err)
 	}
 	// Hardcoded port
 	addr := net.JoinHostPort(info.addr, strconv.Itoa(22))
@@ -140,9 +141,9 @@ func downloadViaCat(info sshInfo, localPath string) error {
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	}
 
-	client, err := ssh.Dial("tcp", addr, config)
+	client, err := ssh.Dial("tcp\n", addr, config)
 	if err != nil {
-		log.Fatalf("Failed to dial: %v", err)
+		log.Printf("Failed to dial: %v\n", err)
 	}
 	defer client.Close()
 
@@ -178,38 +179,52 @@ func downloadViaCat(info sshInfo, localPath string) error {
 	return localFile.Sync()
 }
 
-func jsonReader(path string) {
+func jsonReader(path string, server string) error {
 	file, err := os.Open(path)
 	if err != nil {
-		log.Fatal(err)
+		log.Printf("%v\n", err)
 	}
 	defer file.Close()
 
 	var data map[string]any
 	if err := json.NewDecoder(file).Decode(&data); err != nil {
-		log.Fatal(err)
+		log.Printf("%v\n", err)
+		return err
 	}
-	serverId := 1 // Hardcoded for now
+	serverId, err := getServerByName(server)
+	if err != nil {
+		log.Printf("%v\n", err)
+		return err
+	}
 	for key := range data {
 		entry := Entry{
 			Server: serverId,
 			Date:   key,
 		}
 
-		insertEntry(entry)
 		entryId, err := getEntryIdByDate(key, serverId)
+		if entryId != -1 {
+			continue
+		}
+
+		insertEntry(entry)
+		fmt.Printf("inserted date: %s\n", key)
+		entryId, err = getEntryIdByDate(key, serverId)
 		if err != nil {
-			log.Fatalf("%v", err)
+			log.Printf("%v\n", err)
+			return err
 		}
 		bs, err := json.Marshal(data[key])
 		if err != nil {
-			log.Fatal(err)
+			log.Printf("%v\n", err)
+			return err
 		}
 		var rawRows [][]any
 
 		err = json.Unmarshal(bs, &rawRows)
 		if err != nil {
-			log.Fatal(err)
+			log.Printf("%v\n", err)
+			return err
 		}
 
 		for _, row := range rawRows {
@@ -220,17 +235,27 @@ func jsonReader(path string) {
 			r := Run{
 				Name:    row[0].(string),
 				Entry:   entryId,
-				Overall: float32(row[1].(float64)), // cast float64 -> float32
-				Cpu:     float32(row[2].(float64)),
-				Memory:  float32(row[3].(float64)),
-				Io:      float32(row[4].(float64)),
-				System:  float32(row[5].(float64)),
-				Mt:      float32(row[6].(float64)),
-				St:      float32(row[7].(float64)),
-				Os:      float32(row[8].(float64)),
-				Sleep:   float32(row[9].(float64)),
+				Overall: toFloat32Ptr(row[1]), // cast float64 -> float32
+				Cpu:     toFloat32Ptr(row[2]),
+				Memory:  toFloat32Ptr(row[3]),
+				Io:      toFloat32Ptr(row[4]),
+				System:  toFloat32Ptr(row[5]),
+				Mt:      toFloat32Ptr(row[6]),
+				St:      toFloat32Ptr(row[7]),
+				Os:      toFloat32Ptr(row[8]),
+				Sleep:   toFloat32Ptr(row[9]),
 			}
 			insertRun(r)
 		}
 	}
+	return nil
+
+}
+func toFloat32Ptr(v any) *float32 {
+	f, ok := v.(float64)
+	if !ok || math.IsNaN(f) {
+		return nil
+	}
+	res := float32(f)
+	return &res
 }

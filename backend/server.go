@@ -20,6 +20,8 @@ func main() {
 	mux.HandleFunc("GET /entries/{name}", listEntries)
 	mux.HandleFunc("GET /runs/{date}/{server}", listRuns)
 
+	mux.HandleFunc("POST /loadData/{server}", loadData)
+
 	log.Println("Server listening on :9000...")
-	log.Fatal(http.ListenAndServe(":9000", mux))
+	log.Printf("%v\n", http.ListenAndServe(":9000", mux))
 }
