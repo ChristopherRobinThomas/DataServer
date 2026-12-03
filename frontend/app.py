@@ -73,13 +73,14 @@ for i in range(len(selected_servers)):
     selected_dates_per_server.append(selected_dates)
     selected_serverID_per_server.append(server_list)
 
+choices = []
+sel_choice = []
 for i in range(len(selected_dates_per_server)):
     serverName = selected_servers[i]
     st.info(f"For server{serverName}")
     for j in range(len(selected_dates_per_server[i])):
         st.info(f"For and date{selected_dates_per_server[i][j]}")
         data = getRuns(selected_dates_per_server[i][j], selected_serverID_per_server[i][j])
-        choices = []
         if len(data) > 0:
             if fnmatch.fnmatch(data[0]["name"], "*.*.*gcc*"):
                 # Sort the array
@@ -90,11 +91,14 @@ for i in range(len(selected_dates_per_server)):
                 st.info("sorted")
             else:
                 st.info(data[0]["name"])
+        if len(choices) == 0:
             for k in data[0].keys():
                 if k == "name":
                     continue
                 choices.append(k)
-        sel_choice = st.multiselect(f"What do you want to show:", choices)
+
+            sel_choice = st.multiselect(f"What do you want to show:", choices, default=["overall"])
+
         raw_df = {
             "names": [run["name"] for run in data],
         }
@@ -104,6 +108,9 @@ for i in range(len(selected_dates_per_server)):
         X = [run["overall"] for run in data]
         df = pd.DataFrame(raw_df)
         df["names"] = pd.Categorical(df["names"], categories=df["names"].tolist(), ordered=True)
-        line, bar = st.tabs(["line", "bar"])
+        line, bar, types = st.tabs(["line", "bar", "types"])
         line.line_chart(df, x="names")
         bar.bar_chart(df, x="names", stack=False)
+        df_types = df.set_index("names").T.rename_axis("type").reset_index()
+        df_types.columns = df_types.columns.astype(str)
+        types.bar_chart(df_types, x="type", stack=False)
