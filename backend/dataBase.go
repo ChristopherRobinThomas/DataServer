@@ -85,7 +85,7 @@ func insertRun(r Run) {
 }
 
 func getRunsByEntry(entryId int) []Run {
-	rows, err := db.Query(fmt.Sprintf("SELECT entry, name, overall, memory, io, system, mt, st, os, sleep FROM runs WHERE entry = %d;", entryId))
+	rows, err := db.Query(fmt.Sprintf("SELECT entry, name, overall,cpu, memory, io, system, mt, st, os, sleep FROM runs WHERE entry = %d;", entryId))
 	if err != nil {
 		log.Printf("Query failed: %v\n", err)
 	}
@@ -97,6 +97,7 @@ func getRunsByEntry(entryId int) []Run {
 			&run.Entry,
 			&run.Name,
 			&run.Overall,
+			&run.Cpu,
 			&run.Memory,
 			&run.Io,
 			&run.System,
